@@ -124,3 +124,93 @@ tar czf mch-data-$(date +%F).tar.gz -C /opt mch/data
 | `?orbit=0.5` | 跳到环绕动画的 50% 处 |
 | `?to=名字` | 预填被祝福人 |
 | `#tree` `#en` `#cn` | 直接进入对应形态 |
+
+## 九、启用 HTTPS（申请到 SSL 证书后）
+
+> 前提：证书只能签给**域名**，裸 IP 无法签发。请先有域名并解析（A 记录）到服务器公网 IP。
+
+### 1. 证书放哪
+
+阿里云控制台下载证书时，**服务器类型选 Nginx**，解压得到两个文件：
+
+```
+xxx.pem   （或 .crt，证书+中间证书链）
+xxx.key   （私钥）
+```
+
+放到约定目录并收紧权限：
+
+```bash
+mkdir -p /etc/nginx/ssl
+# 用 scp / 宝塔文件管理把两个文件传进去，改个好认的名字
+mv xxx.pem /etc/nginx/ssl/xmas.pem
+mv xxx.key /etc/nginx/ssl/xmas.key
+chmod 644 /etc/nginx/ssl/xmas.pem
+chmod 600 /etc/nginx/ssl/xmas.key      # 私钥必须 600
+```
+
+### 2. 改哪里
+
+用本仓库的 `mch/nginx-christmas-ssl.conf` 复制过去，只改 3 处（文件里已标 `【改这里】`）：
+
+```bash
+cp nginx-christmas-ssl.conf /etc/nginx/conf.d/christmas-ssl.conf
+nano /etc/nginx/conf.d/christmas-ssl.conf
+#   server_name                 → 你的域名（3 个 server 块都要改）
+#   ssl_certificate             → /etc/nginx/ssl/你的证书.pem
+#   ssl_certificate_key         → /etc/nginx/ssl/你的私钥.key
+```
+
+### 3. ⚠️ 必须删掉旧的 1224 配置
+
+旧文件 `christmas-1224.conf` 里也有 `listen 1224;`，和新配置**冲突**，
+nginx 会直接报 `duplicate listen options`。二选一：
+
+```bash
+rm /etc/nginx/conf.d/christmas-1224.conf
+```
+
+（新配置已包含 1224 → https 的跳转，老链接不会失效。）
+
+### 4. 放行端口 + 生效
+
+阿里云安全组入方向再加一条 **TCP 443**（80 也建议开，用于跳转和证书续签）：
+
+```bash
+nginx -t && systemctl reload nginx
+firewall-cmd --permanent --add-service=https && firewall-cmd --permanent --add-service=http && firewall-cmd --reload
+```
+
+### 5. 前端要不要改
+
+**不用改。** 页面里音乐、字体、背景图、`/api/...` 全是相对路径，会自动跟随 https。
+后台 Node 服务仍监听 `127.0.0.1:3010`（明文），由 nginx 在边缘终止 TLS，这是标准做法。
+
+访问地址变成：
+
+```
+网站   https://你的域名/
+后台   https://你的域名/mch
+```
+
+### 6. 验证与排错
+
+```bash
+nginx -t                                          # 配置语法
+openssl x509 -in /etc/nginx/ssl/xmas.pem -noout -subject -dates   # 看域名和有效期
+curl -Iv https://你的域名/ 2>&1 | grep -i 'SSL\|HTTP/'
+```
+
+| 报错 | 原因 |
+| --- | --- |
+| `cannot load certificate ... No such file` | 证书路径写错，注意区分 `.pem` 和 `.key` 别填反 |
+| `SSL_do_handshake() failed` | 证书与私钥不匹配，重新下载同一张证书的两个文件 |
+| `duplicate listen options for 0.0.0.0:1224` | 旧的 `christmas-1224.conf` 没删 |
+| `unknown directive "http2"` | nginx 版本低于 1.25.1，删掉 `http2 on;`，把 `listen 443 ssl;` 改成 `listen 443 ssl http2;` |
+| 浏览器提示证书不受信任 | 只传了 `.pem` 没带中间证书链，阿里云的 `.pem` 已包含，检查是否被截断 |
+
+### 7. 证书到期
+
+阿里云免费证书有效期较短（通常 3 个月，2024 年后部分为 1 年）。到期后重新下载，
+覆盖 `/etc/nginx/ssl/` 里同名文件，再 `systemctl reload nginx` 即可，配置无需改动。
+想自动续签可改用 certbot + Let's Encrypt（需要 80 端口公网可达）。
