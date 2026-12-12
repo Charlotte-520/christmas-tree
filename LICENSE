@@ -1,0 +1,32 @@
+﻿MIT License
+
+Copyright (c) 2026 Charlotte-520
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+字体许可说明 / Font licenses
+
+- cheese.woff2  : 站酷庆科黄油体 (ZCOOL QingKe HuangYou), SIL Open Font License 1.1
+- Sacramento    : 以内联 base64 形式嵌入 christmas.html, SIL Open Font License 1.1
+
+两者均可免费商用， redistribution 需保留 OFL 许可声明。
+
+音频与图片素材（tf/ 目录）**不在本仓库授权范围内**，请自行取得相应授权。

@@ -1,0 +1,32 @@
+# ==========================================================================
+# mch 后台服务
+# 放置到: /etc/systemd/system/mch.service
+# ==========================================================================
+[Unit]
+Description=Christmas site dynamic backend (mch)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/mch
+ExecStart=/usr/bin/env node /opt/mch/server.js
+Environment=MCH_PORT=3010
+Environment=MCH_USER=changeme
+Environment=MCH_PASSWORD=change-me
+Environment=MCH_MUSIC_DIR=/usr/share/nginx/html/tf
+
+Restart=always
+RestartSec=3
+
+# 数据目录允许写入
+ReadWritePaths=/opt/mch /usr/share/nginx/html/tf
+
+# 资源上限，防止失控
+MemoryMax=192M
+TasksMax=128
+
+StandardOutput=append:/var/log/mch.log
+StandardError=append:/var/log/mch.err.log
+
+[Install]
+WantedBy=multi-user.target
