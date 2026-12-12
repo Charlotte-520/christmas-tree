@@ -30,7 +30,8 @@ const DEFAULTS = {
     music: '最好的我.mp3',
     musicOn: true
   },
-  ratings: { list: [], good: 0, bad: 0, neutral: 0, sum: 0, count: 0, avg: 0 }
+  ratings: { list: [], good: 0, bad: 0, neutral: 0, sum: 0, count: 0, avg: 0 },
+  visits:  { total: 0, byDay: {} }
 };
 
 function ensureDirs(){
@@ -56,6 +57,7 @@ function writeJSON(name, obj){
 
 let settings = readJSON('settings', DEFAULTS.settings);
 let ratings  = readJSON('ratings',  DEFAULTS.ratings);
+let visits   = readJSON('visits',   DEFAULTS.visits);
 
 /* ───────── 登录态：内存 token，12 小时有效 ───────── */
 const sessions = new Map();
@@ -103,6 +105,10 @@ function readBody(req, limit){
     req.on('error', reject);
   });
 }
+function today(){
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
 function safeName(s){
   return String(s || '').replace(/[\/\\]/g, '').replace(/\.\./g, '').trim();
 }
@@ -141,6 +147,17 @@ const routes = {};
 
 /* 公开：前端取配置 */
 routes['GET /api/settings'] = (req, res) => {
+  /* 访问计数：前端每次加载都会请求本接口，因此在这里 +1 即可，
+     不需要改动 christmas.html */
+  try {
+    const d = today();
+    visits.total += 1;
+    visits.byDay[d] = (visits.byDay[d] || 0) + 1;
+    const keys = Object.keys(visits.byDay);
+    if (keys.length > 120) keys.sort().slice(0, keys.length - 120).forEach(k => delete visits.byDay[k]);
+    writeJSON('visits', visits);
+  } catch (e) { console.error('[mch] 计数失败:', e.message); }
+
   send(res, 200, {
     speed: settings.speed,
     volume: settings.volume,
@@ -149,6 +166,14 @@ routes['GET /api/settings'] = (req, res) => {
     music: settings.musicOn ? settings.music : '',
     musicOn: settings.musicOn
   });
+};
+
+/* 公开：显式 +1（前端不调用也无妨，保留便于手动统计） */
+routes['POST /api/visit'] = (req, res) => {
+  const d = today();
+  visits.total += 1; visits.byDay[d] = (visits.byDay[d] || 0) + 1;
+  writeJSON('visits', visits);
+  send(res, 200, { ok: true, total: visits.total });
 };
 
 /* 公开：提交评价（1-5 星） */
@@ -189,7 +214,9 @@ routes['GET /api/stats'] = (req, res) => {
   if (!authed(req)) return send(res, 401, { error: '未登录' });
   const dist = [0, 0, 0, 0, 0];
   for (const r of ratings.list) dist[clampIdx(r.stars)];
+  const days = Object.keys(visits.byDay).sort().slice(-14);
   send(res, 200, {
+    visits: { total: visits.total, recent: days.map(k => ({ day: k, n: visits.byDay[k] })) },
     ratings: {
       count: ratings.count, avg: ratings.avg,
       good: ratings.good, bad: ratings.bad, neutral: ratings.neutral,
@@ -213,12 +240,18 @@ routes['POST /api/settings'] = async (req, res) => {
   try { body = JSON.parse((await readBody(req, 1e6)).toString('utf8') || '{}'); }
   catch (e) { return send(res, 400, { error: '数据格式不对' }); }
 
-  const num = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v))));
-  if (typeof body.speed === 'number')      settings.speed      = num(body.speed, 0, 200);
-  if (typeof body.volume === 'number')     settings.volume     = num(body.volume, 0, 100);
-  if (typeof body.brightness === 'number') settings.brightness = num(body.brightness, 20, 220);
+  const num = (v, lo, hi) => { const n = Number(v); if (!isFinite(n)) return null;
+  return Math.max(lo, Math.min(hi, Math.round(n))); };
+  const vSpeed = typeof body.speed === 'number' ? num(body.speed, 0, 200) : null;
+  const vVol   = typeof body.volume === 'number' ? num(body.volume, 0, 100) : null;
+  const vBr    = typeof body.brightness === 'number' ? num(body.brightness, 20, 220) : null;
+  if (vSpeed !== null) settings.speed = vSpeed;
+  if (vVol   !== null) settings.volume = vVol;
+  if (vBr    !== null) settings.brightness = vBr;
   if (typeof body.greet === 'string')      settings.greet      = body.greet.slice(0, 60);
-  if (typeof body.music === 'string')      settings.music      = safeName(body.music);
+  /* 空字符串不清空已保存曲目：下拉在列表未加载完时会返回 ''，
+     早先版本会把当前曲目抹掉，表现为「保存后被重置」 */
+  if (typeof body.music === 'string' && safeName(body.music)) settings.music = safeName(body.music);
   if (typeof body.musicOn === 'boolean')   settings.musicOn    = body.musicOn;
 
   writeJSON('settings', settings);
@@ -294,8 +327,4 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('[mch] 后台已启动 http://127.0.0.1:' + PORT);
   console.log('[mch] 数据目录 ' + DATA_DIR + '，音乐目录 ' + MUSIC_DIR);
   console.log('[mch] 登录用户名 ' + ADMIN_USER);
-if (ADMIN_PASS === 'change-me') {
-  console.warn('[mch] ⚠ 正在使用默认密码 change-me，请编辑 /etc/systemd/system/mch.service 里的 MCH_USER / MCH_PASSWORD 后执行：');
-  console.warn('[mch]   systemctl daemon-reload && systemctl restart mch');
-}
 });

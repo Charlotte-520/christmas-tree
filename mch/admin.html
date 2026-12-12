@@ -151,6 +151,7 @@
         <div class="who">已登录：<span id="whoName">—</span></div>
       </div>
       <div class="sp"></div>
+      <span class="chip" id="dirtyPill" hidden>● 有未保存的修改</span>
       <span class="chip" id="filePill">—</span>
       <button class="btn" id="btnReload">刷新</button>
       <button class="btn" id="btnLogout">退出</button>
@@ -209,6 +210,23 @@
         </div>
       </div>
 
+      <!-- 访问次数：整宽横向，避免单独占一行留白 -->
+      <div class="card full">
+        <h2><i>◉</i> 访问次数</h2>
+        <div style="display:flex;align-items:flex-end;gap:30px;flex-wrap:wrap">
+          <div style="flex:0 0 auto">
+            <div class="score" style="margin:0">
+              <div class="n" id="vTotal">0</div>
+              <div class="of">次累计</div>
+            </div>
+          </div>
+          <div style="flex:1 1 320px;min-width:260px">
+            <p class="hint" style="margin:0 0 8px">近 14 天</p>
+            <div id="vDays"><p class="empty">暂无数据</p></div>
+          </div>
+        </div>
+      </div>
+
       <!-- 评价统计 -->
       <div class="card full">
         <h2><i>★</i> 访客评价</h2>
@@ -248,6 +266,7 @@
 <script>
 (function(){
 'use strict';
+var dirty = false;
 var token = sessionStorage.getItem('mch_token') || '';
 var user  = sessionStorage.getItem('mch_user')  || '';
 var $ = function(id){ return document.getElementById(id); };
@@ -342,15 +361,32 @@ function load(){
         }).join('')
       : '<tr><td colspan="2" class="empty">还没有人评价</td></tr>';
 
+    /* 访问次数 */
+    if ($('vTotal')) $('vTotal').textContent = (d.visits && d.visits.total) || 0;
+    if ($('vDays')) {
+      var days = (d.visits && d.visits.recent) || [];
+      var mx = Math.max.apply(null, days.map(function(x){ return x.n; }).concat([1]));
+      $('vDays').innerHTML = days.length ? days.map(function(x){
+        return '<div class="dist"><span class="lb" style="width:74px">' + x.day.slice(5) + '</span>' +
+               '<div class="track"><div class="fill" style="width:' + (x.n/mx*100) + '%"></div></div>' +
+               '<span class="num">' + x.n + '</span></div>';
+      }).join('') : '<p class="empty">暂无数据</p>';
+    }
+
     /* 设置回填 */
     settings2Form(d.settings);
     var sel = $('musicSel');
-    sel.innerHTML = (d.musicFiles && d.musicFiles.length)
-      ? d.musicFiles.map(function(f){
-          return '<option value="' + esc(f.name) + '"' + (f.name===d.settings.music?' selected':'') + '>' +
-                 esc(f.name) + '  (' + (f.size/1048576).toFixed(1) + ' MB)</option>';
-        }).join('')
-      : '<option value="">目录里没有音频文件</option>';
+    var files = d.musicFiles || [];
+    var cur = d.settings.music || '';
+    var html = files.map(function(f){
+      return '<option value="' + esc(f.name) + '">' + esc(f.name) + '  (' + (f.size/1048576).toFixed(1) + ' MB)</option>';
+    }).join('');
+    /* 当前曲目不在目录里也要占一个选项，否则下拉会跳回第一个，看起来就像「保存后被重置」 */
+    if (cur && !files.some(function(f){ return f.name === cur; })) {
+      html = '<option value="' + esc(cur) + '">' + esc(cur) + '（目录中未找到）</option>' + html;
+    }
+    sel.innerHTML = html || '<option value="">目录里没有音频文件</option>';
+    if (cur) sel.value = cur;
 
     var pill = $('filePill');
     pill.textContent = (d.musicFiles && d.musicFiles.length) ? '音乐目录正常' : '音乐目录为空';
@@ -362,13 +398,27 @@ function load(){
 }
 function esc(s){ return String(s).replace(/[&<>"]/g, function(c){
   return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
+function paintDirty(){
+  var el = $('dirtyPill');
+  if (el) { el.hidden = !dirty; el.className = 'chip ' + (dirty ? 'warn' : 'ok'); }
+}
+function markDirty(){ dirty = true; paintDirty(); }
+['brightness','speed','volume','greet','musicSel'].forEach(function(id){
+  var el = $(id);
+  if (el) el.addEventListener('input', markDirty);
+  if (el) el.addEventListener('change', markDirty);
+});
+$('musicOn').addEventListener('click', markDirty);
+
 function settings2Form(s){
-  $('brightness').value = s.brightness; $('brightnessV').textContent = s.brightness;
-  $('speed').value = s.speed;           $('speedV').textContent = s.speed;
-  $('volume').value = s.volume;         $('volumeV').textContent = s.volume;
-  $('greet').value = s.greet || '';
+  function set(id, val){ var el = $(id); if (el) el.value = val; var lb = $(id + 'V'); if (lb) lb.textContent = val; }
+  set('brightness', s.brightness);
+  set('speed', s.speed);
+  set('volume', s.volume);
+  var g = $('greet'); if (g) g.value = s.greet || '';
   musicOn = s.musicOn !== false;
-  $('musicOn').classList.toggle('on', musicOn);
+  var sw = $('musicOn'); if (sw) sw.classList.toggle('on', musicOn);
+  dirty = false; paintDirty();
 }
 
 $('btnReload').addEventListener('click', load);
@@ -376,15 +426,25 @@ $('btnPreview').addEventListener('click', function(){ window.open('/christmas.ht
 
 /* ── 保存 ── */
 $('btnSave').addEventListener('click', function(){
-  api('/api/settings', { method:'POST', body: JSON.stringify({
+  var payload = {
     brightness: Number($('brightness').value),
-    speed: Number($('speed').value),
-    volume: Number($('volume').value),
-    musicOn: musicOn,
-    music: $('musicSel').value,
-    greet: $('greet').value.trim()
-  })}).then(function(){ toast('已保存，前端刷新即生效'); load(); })
-    .catch(function(e){ toast('保存失败：' + e.message, true); });
+    speed:      Number($('speed').value),
+    volume:     Number($('volume').value),
+    musicOn:    musicOn,
+    greet:      ($('greet').value || '').trim()
+  };
+  var mv = $('musicSel').value;
+  if (mv) payload.music = mv;          /* 空值不发送，避免把已保存的曲目清掉 */
+
+  var btn = this; btn.disabled = true; btn.textContent = '保存中…';
+  api('/api/settings', { method:'POST', body: JSON.stringify(payload) })
+    .then(function(res){
+      settings2Form(res.settings);     /* 用服务端返回值回填，权威且无竞态 */
+      toast('已保存：亮度 ' + res.settings.brightness + ' · 转速 ' + res.settings.speed + ' · 音量 ' + res.settings.volume);
+      return load();                   /* 再刷新统计 */
+    })
+    .catch(function(e){ toast('保存失败：' + e.message, true); })
+    .finally(function(){ btn.disabled = false; btn.textContent = '保存全部设置'; });
 });
 
 /* ── 上传音乐 ── */
@@ -411,6 +471,10 @@ $('btnReset').addEventListener('click', function(){
   api('/api/reset-ratings', { method:'POST', body:'{}' })
     .then(function(){ toast('评价数据已清空'); load(); })
     .catch(function(e){ toast('失败：' + e.message, true); });
+});
+
+window.addEventListener('beforeunload', function(e){
+  if (dirty) { e.preventDefault(); e.returnValue = ''; }
 });
 
 /* ── 启动 ── */
